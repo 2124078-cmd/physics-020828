@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物理プチゲーム工場</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            touch-action: manipulation;
+        }
+        .game-container {
+            width: 100%;
+            max-width: 500px;
+            height: 700px;
+            max-height: 80vh;
+            background: linear-gradient(to bottom, #87CEEB, #a8e0f7);
+            border: 4px solid #333;
+            overflow: hidden;
+            position: relative;
+        }
+        .ground {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 15%;
+            background: linear-gradient(to bottom, #228B22, #3CB371);
+        }
+        .instruction-overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 3rem;
+            z-index: 100;
+            text-align: center;
+            text-shadow: 0 0 10px #fff;
+        }
+        .timer-bar {
+            position: absolute;
+            bottom: 0; left: 0;
+            height: 15px;
+            background: linear-gradient(to right, #ff0, #ffd700);
+            box-shadow: 0 0 10px yellow;
+            transition: width 0.1s linear;
+            z-index: 50;
+        }
+        .apple, .basket, .pendulum-bob, .block, .paper-ball, .trash-can {
+            position: absolute;
+            user-select: none;
+            filter: drop-shadow(0 0 3px rgba(255, 255, 0, 0.7));
+        }
+        .apple { width: 50px; height: 50px; font-size: 40px; }
+        .basket { width: 100px; height: 80px; font-size: 70px; bottom: 10%; }
+        .pendulum-pivot {
+            position: absolute; top: 10px; left: 50%;
+            width: 20px; height: 20px;
+            background: #555; border-radius: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+        }
+        .pendulum-rod {
+            position: absolute; top: 20px; left: 50%;
+            /* 紐の長さはJSで設定 */
+            width: 4px;
+            background: #555;
+            transform-origin: top center;
+        }
+        .pendulum-bob {
+            width: 60px; height: 60px;
+            background: radial-gradient(circle, #aaa, #777);
+            border-radius: 50%;
+            border: 3px solid #555;
+            position: absolute;
+            cursor: grab;
+            /* JSで位置を計算 */
+        }
+        .block {
+            width: 70px; height: 70px;
+            background: linear-gradient(to bottom right, #FFA500, #FF8C00);
+            border: 3px solid #A0522D;
+            bottom: 15%;
+            font-size: 50px; text-align: center;
+            line-height: 60px;
+            border-radius: 10px;
+            /* JSで初期位置を設定 */
+            right: -70px; 
+        }
+        .paper-ball {
+            width: 50px; height: 50px; font-size: 40px;
+            bottom: 18%; left: 50px; cursor: pointer;
+        }
+        .trash-can {
+            width: 100px; height: 120px; font-size: 90px;
+            bottom: 15%; right: 30px;
+        }
+        .drag-line {
+            position: absolute;
+            border: 2px dashed rgba(255,255,255,0.8);
+            z-index: 5;
+            pointer-events: none;
+        }
+        @keyframes sparkle-animation {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(2.5) rotate(90deg); opacity: 0; }
+        }
+        .sparkle-particle {
+            position: absolute;
+            width: 12px; height: 12px;
+            background-color: #FFD700;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 200;
+            animation: sparkle-animation 0.6s ease-out forwards;
+        }
+        .sparkle-particle::before {
+            content: '✨'; position: absolute;
+            font-size: 14px; top: -2px; left: -1px;
+        }
+        .ui-text { text-shadow: 0 0 5px rgba(0,0,0,0.7); }
+        .action-button {
+            animation: button-glow 2s infinite ease-in-out;
+            border: 2px solid white;
+        }
+        @keyframes button-glow {
+            0% { box-shadow: 0 0 5px #fff, 0 0 10px #ff0; }
+            50% { box-shadow: 0 0 20px #fff, 0 0 30px #ff0; }
+            100% { box-shadow: 0 0 5px #fff, 0 0 10px #ff0; }
+        }
+    </style>
+</head>
+<body class="bg-gray-800 flex items-center justify-center h-screen">
+
+    <div id="gameContainer" class="game-container rounded-lg shadow-2xl">
+        <!-- Screens (Start, Game, Game Over) -->
+        <div id="startScreen" class="w-full h-full flex flex-col items-center justify-center bg-sky-400 p-4">
+            <h1 class="text-5xl font-bold text-white mb-4 text-center ui-text">物理プチゲーム工場</h1>
+            <p class="text-white text-lg mb-8 ui-text">次々と出される物理ゲームを5秒以内にクリアしよう！</p>
+            <button id="startButton" class="action-button bg-yellow-400 hover:bg-yellow-500 text-gray-800 font-bold py-4 px-8 rounded-full text-2xl shadow-lg transition transform hover:scale-105">スタート！</button>
+        </div>
+        <div id="gameScreen" class="hidden w-full h-full relative">
+            <div class="absolute top-2 left-2 text-white text-2xl font-bold z-50 bg-black/25 p-2 rounded ui-text">スコア: <span id="score">0</span></div>
+            <div class="absolute top-2 right-2 text-white text-2xl font-bold z-50 bg-black/25 p-2 rounded ui-text">ライフ: <span id="lives">3</span></div>
+            <div class="ground"></div>
+            <div id="gameObjects"></div>
+            <div id="timerBar" class="timer-bar"></div>
+            <div id="instructionOverlay" class="instruction-overlay hidden"><span id="instructionText"></span></div>
+        </div>
+        <div id="gameOverScreen" class="hidden w-full h-full flex flex-col items-center justify-center bg-gray-700 p-4">
+            <h2 class="text-6xl font-bold text-white mb-4 ui-text">ゲームオーバー</h2>
+            <p class="text-white text-3xl mb-8 ui-text">最終スコア: <span id="finalScore">0</span></p>
+            <button id="restartButton" class="action-button bg-yellow-400 hover:bg-yellow-500 text-gray-800 font-bold py-4 px-8 rounded-full text-2xl shadow-lg transition transform hover:scale-105">もう一度プレイ</button>
+        </div>
+    </div>
+
+    <script>
+        // --- HTML Elements ---
+        const startScreen = document.getElementById('startScreen');
+        const gameScreen = document.getElementById('gameScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        const scoreEl = document.getElementById('score');
+        const livesEl = document.getElementById('lives');
+        const finalScoreEl = document.getElementById('finalScore');
+        const gameObjectsContainer = document.getElementById('gameObjects');
+        const timerBar = document.getElementById('timerBar');
+        const instructionOverlay = document.getElementById('instructionOverlay');
+        const instructionText = document.getElementById('instructionText');
+        const gameContainer = document.getElementById('gameContainer');
+
+        let score = 0, lives = 3, gameLoopInterval, timerTimeout, currentGame = null;
+        const GAME_TIME = 5000;
+        const games = [
+            { name: '自由落下', instruction: 'キャッチ！', init: initFreeFall, update: updateFreeFall, cleanup: cleanupFreeFall },
+            { name: '振り子', instruction: '倒せ！', init: initPendulum, update: updatePendulum, cleanup: cleanupPendulum },
+            { name: '放物運動', instruction: 'シュート！', init: initProjectile, update: updateProjectile, cleanup: cleanupProjectile }
+        ];
+
+        // --- Sparkle Effect ---
+        function createSparkles(x, y) {
+            for (let i = 0; i < 15; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'sparkle-particle';
+                gameObjectsContainer.appendChild(particle);
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * 80 + 40;
+                const finalX = x + Math.cos(angle) * distance;
+                const finalY = y + Math.sin(angle) * distance;
+                particle.style.left = x + 'px';
+                particle.style.top = y + 'px';
+                requestAnimationFrame(() => {
+                    particle.style.transition = 'left 0.6s cubic-bezier(0.1, 0.7, 0.3, 1), top 0.6s cubic-bezier(0.1, 0.7, 0.3, 1)';
+                    particle.style.left = finalX + 'px';
+                    particle.style.top = finalY + 'px';
+                });
+                setTimeout(() => particle.remove(), 600);
+            }
+        }
+
+        // --- Main Game Logic ---
+        function startGame() {
+            score = 0; lives = 3; updateUI();
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            nextGame();
+        }
+        function nextGame() {
+            if (currentGame && currentGame.cleanup) currentGame.cleanup();
+            if (gameLoopInterval) clearInterval(gameLoopInterval);
+            if (timerTimeout) clearTimeout(timerTimeout);
+            gameObjectsContainer.innerHTML = '';
+            currentGame = games[Math.floor(Math.random() * games.length)];
+            showInstruction(currentGame.instruction, () => {
+                currentGame.init();
+                gameLoopInterval = setInterval(currentGame.update, 1000 / 60);
+                startTimer();
+            });
+        }
+        function showInstruction(text, callback) {
+            instructionText.textContent = text;
+            instructionOverlay.classList.remove('hidden');
+            setTimeout(() => {
+                instructionOverlay.classList.add('hidden');
+                callback();
+            }, 1000);
+        }
+        function startTimer() {
+            timerBar.style.width = '100%';
+            timerBar.style.transition = `width ${GAME_TIME / 1000}s linear`;
+            requestAnimationFrame(() => { timerBar.style.width = '0%'; });
+            timerTimeout = setTimeout(loseGame, GAME_TIME);
+        }
+        function winGame() {
+            score++; updateUI(); nextGame();
+        }
+        function loseGame() {
+            lives--; updateUI();
+            if (lives <= 0) gameOver();
+            else nextGame();
+        }
+        function gameOver() {
+            if (gameLoopInterval) clearInterval(gameLoopInterval);
+            if (timerTimeout) clearTimeout(timerTimeout);
+            gameScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('hidden');
+            finalScoreEl.textContent = score;
+        }
+        function updateUI() {
+            scoreEl.textContent = score;
+            livesEl.textContent = "❤️".repeat(lives) || "💔";
+        }
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+
+        // --- 1. Free Fall Game ---
+        let apple, basket; let appleY, appleVY; const gravity = 0.3;
+        function initFreeFall() {
+            apple = document.createElement('div'); apple.className = 'apple'; apple.textContent = '🍎'; gameObjectsContainer.appendChild(apple);
+            basket = document.createElement('div'); basket.className = 'basket'; basket.textContent = '🧺'; gameObjectsContainer.appendChild(basket);
+            appleY = 50; appleVY = 0; apple.style.top = appleY + 'px';
+            apple.style.left = Math.random() * (gameContainer.clientWidth - 50) + 'px';
+            basket.style.left = (gameContainer.clientWidth - 100) / 2 + 'px';
+            gameContainer.addEventListener('mousemove', moveBasket);
+            gameContainer.addEventListener('touchmove', moveBasket, { passive: false });
+        }
+        function moveBasket(e) {
+            if (!basket) return; e.preventDefault();
+            const rect = gameContainer.getBoundingClientRect();
+            let x = e.touches ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
+            basket.style.left = Math.max(0, Math.min(x - basket.clientWidth / 2, gameContainer.clientWidth - basket.clientWidth)) + 'px';
+        }
+        function updateFreeFall() {
+            appleVY += gravity; appleY += appleVY; apple.style.top = appleY + 'px';
+            const appleRect = apple.getBoundingClientRect(), basketRect = basket.getBoundingClientRect();
+            if (appleRect.bottom > basketRect.top && appleRect.right > basketRect.left && appleRect.left < basketRect.right && appleRect.bottom < basketRect.bottom) {
+                 if(apple) createSparkles(apple.offsetLeft + 25, apple.offsetTop + 25);
+                 winGame();
+            }
+            if (appleY > gameContainer.clientHeight) loseGame();
+        }
+        function cleanupFreeFall() {
+             gameContainer.removeEventListener('mousemove', moveBasket);
+             gameContainer.removeEventListener('touchmove', moveBasket);
+             apple = null; basket = null;
+        }
+
+        // --- 2. Pendulum Game (IMPROVED) ---
+        let pendulumRod, bob, blocks;
+        // 振り子の紐の長さを470に変更 (以前は480)
+        let angle = 0, angularVelocity = 0, pivotX, pivotY, pendulumLength = 470;
+        let isDraggingPendulum = false, isSwinging = false, hits = 0;
+
+        function initPendulum() {
+            pivotX = gameContainer.clientWidth / 2; pivotY = 20;
+            const pivot = document.createElement('div'); pivot.className = 'pendulum-pivot'; gameObjectsContainer.appendChild(pivot);
+            pendulumRod = document.createElement('div'); pendulumRod.className = 'pendulum-rod'; pendulumRod.style.height = `${pendulumLength}px`; gameObjectsContainer.appendChild(pendulumRod);
+            bob = document.createElement('div'); bob.className = 'pendulum-bob'; gameObjectsContainer.appendChild(bob);
+            
+            blocks = [];
+            for (let i = 0; i < 3; i++) {
+                const block = document.createElement('div'); block.className = 'block'; block.textContent = '😀';
+                block.style.right = `${-70 - i * 150}px`;
+                block.speed = 2 + Math.random();
+                gameObjectsContainer.appendChild(block);
+                blocks.push(block);
+            }
+
+            angle = 0; angularVelocity = 0; hits = 0;
+            isDraggingPendulum = false; isSwinging = false;
+            updatePendulumPosition();
+
+            bob.addEventListener('mousedown', startPendulumDrag);
+            bob.addEventListener('touchstart', startPendulumDrag);
+        }
+        function updatePendulumPosition() {
+            // 中心からの距離として計算
+            const bobCenterX = pivotX + Math.sin(angle) * pendulumLength;
+            const bobCenterY = pivotY + Math.cos(angle) * pendulumLength;
+            // 左上の座標に変換
+            bob.style.left = `${bobCenterX - 30}px`;
+            bob.style.top = `${bobCenterY - 30}px`;
+            pendulumRod.style.transform = `rotate(${angle}rad)`;
+        }
+        function startPendulumDrag(e) {
+            e.preventDefault(); if (isSwinging) return;
+            isDraggingPendulum = true;
+            bob.style.cursor = 'grabbing';
+            document.addEventListener('mousemove', dragPendulum); document.addEventListener('touchmove', dragPendulum);
+            document.addEventListener('mouseup', releasePendulum); document.addEventListener('touchend', releasePendulum);
+        }
+        function dragPendulum(e) {
+            if (!isDraggingPendulum) return;
+            const rect = gameContainer.getBoundingClientRect();
+            const mouseX = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+            const mouseY = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+            angle = Math.atan2(mouseX - pivotX, mouseY - pivotY);
+            angle = Math.max(-Math.PI / 1.5, Math.min(Math.PI / 1.5, angle)); // 角度を制限
+            updatePendulumPosition();
+        }
+        function releasePendulum() {
+            if (!isDraggingPendulum) return;
+            isDraggingPendulum = false; isSwinging = true;
+            bob.style.cursor = 'grab';
+            document.removeEventListener('mousemove', dragPendulum); document.removeEventListener('touchmove', dragPendulum);
+            document.removeEventListener('mouseup', releasePendulum); document.removeEventListener('touchend', releasePendulum);
+        }
+        function updatePendulum() {
+            if (isSwinging) {
+                const gravityPendulum = 0.005; // 重力加速度
+                const damping = 0.998; // 空気抵抗
+                angularVelocity += -gravityPendulum * Math.sin(angle);
+                angularVelocity *= damping;
+                angle += angularVelocity;
+            }
+            updatePendulumPosition();
+
+            const bobRect = bob.getBoundingClientRect();
+            blocks.forEach(block => {
+                if (!block.hit) {
+                    const currentRight = parseFloat(block.style.right);
+                    block.style.right = `${currentRight + block.speed}px`;
+
+                    const blockRect = block.getBoundingClientRect();
+                    if (bobRect.right > blockRect.left && bobRect.left < blockRect.right && bobRect.bottom > blockRect.top && bobRect.top < blockRect.bottom) {
+                        block.hit = true;
+                        block.style.transition = 'all 0.5s';
+                        block.style.transform = `rotate(${Math.random() * 180 - 90}deg) translateY(-100px) scale(0.5)`;
+                        block.style.opacity = '0';
+                        hits++;
+                        createSparkles(blockRect.left - gameContainer.getBoundingClientRect().left + 35, blockRect.top - gameContainer.getBoundingClientRect().top + 35);
+                    }
+                }
+                if(parseFloat(block.style.right) > gameContainer.clientWidth) block.remove();
+            });
+
+            if (hits >= 3) {
+                winGame();
+            }
+        }
+        function cleanupPendulum() {
+            document.removeEventListener('mousemove', dragPendulum); document.removeEventListener('touchmove', dragPendulum);
+            document.removeEventListener('mouseup', releasePendulum); document.removeEventListener('touchend', releasePendulum);
+        }
+
+        // --- 3. Projectile Game ---
+        let paperBall, trashCan, dragLine; let isDragging = false;
+        let startX, startY; let ballX, ballY, ballVX, ballVY; let ballLaunched = false;
+        function initProjectile() {
+            paperBall = document.createElement('div'); paperBall.className = 'paper-ball'; paperBall.textContent = '📜'; gameObjectsContainer.appendChild(paperBall);
+            trashCan = document.createElement('div'); trashCan.className = 'trash-can'; trashCan.textContent = '🗑️'; gameObjectsContainer.appendChild(trashCan);
+            dragLine = document.createElement('div'); dragLine.className = 'drag-line'; gameObjectsContainer.appendChild(dragLine); dragLine.style.display = 'none';
+            ballX = paperBall.offsetLeft; ballY = paperBall.offsetTop; ballLaunched = false;
+            paperBall.addEventListener('mousedown', startDrag);
+            paperBall.addEventListener('touchstart', startDrag);
+        }
+        function startDrag(e) {
+            e.preventDefault(); if (ballLaunched) return; isDragging = true;
+            const pos = e.touches ? e.touches[0] : e; startX = pos.clientX; startY = pos.clientY;
+            document.addEventListener('mousemove', drag); document.addEventListener('touchmove', drag);
+            document.addEventListener('mouseup', endDrag); document.addEventListener('touchend', endDrag);
+            dragLine.style.display = 'block';
+        }
+        function drag(e) {
+            if (!isDragging) return; e.preventDefault();
+            const pos = e.touches ? e.touches[0] : e;
+            const ballRect = paperBall.getBoundingClientRect();
+            const lineStartX = ballRect.left + ballRect.width / 2, lineStartY = ballRect.top + ballRect.height / 2;
+            const dx = pos.clientX - lineStartX, dy = pos.clientY - lineStartY;
+            const dist = Math.sqrt(dx * dx + dy * dy), angle = Math.atan2(dy, dx);
+            dragLine.style.width = dist + 'px'; dragLine.style.left = lineStartX + 'px';
+            dragLine.style.top = lineStartY + 'px'; dragLine.style.transformOrigin = 'left center';
+            dragLine.style.transform = `rotate(${angle}rad)`;
+        }
+        function endDrag(e) {
+            if (!isDragging) return; isDragging = false; ballLaunched = true; dragLine.style.display = 'none';
+            document.removeEventListener('mousemove', drag); document.removeEventListener('touchmove', drag);
+            document.removeEventListener('mouseup', endDrag); document.removeEventListener('touchend', endDrag);
+            const pos = e.changedTouches ? e.changedTouches[0] : e;
+            ballVX = (startX - pos.clientX) * 0.15; ballVY = (startY - pos.clientY) * 0.15;
+            paperBall.style.cursor = 'default';
+        }
+        function updateProjectile() {
+            if (!ballLaunched) return;
+            ballVY += 0.5; ballX += ballVX; ballY += ballVY;
+            paperBall.style.left = ballX + 'px'; paperBall.style.top = ballY + 'px';
+            paperBall.style.transform = `rotate(${ballX}deg)`;
+            const ballRect = paperBall.getBoundingClientRect(), canRect = trashCan.getBoundingClientRect();
+            if (ballRect.right > canRect.left && ballRect.left < canRect.right && ballRect.bottom > canRect.top && ballRect.bottom < canRect.top + 50 && ballVY > 0) {
+                if(trashCan) createSparkles(trashCan.offsetLeft + 50, trashCan.offsetTop + 30);
+                winGame();
+            }
+            if (ballY > gameContainer.clientHeight) loseGame();
+        }
+        function cleanupProjectile() { isDragging = false; ballLaunched = false; }
+    </script>
+</body>
+</html>
+
